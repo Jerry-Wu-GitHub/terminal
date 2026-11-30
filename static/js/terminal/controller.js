@@ -105,11 +105,39 @@ export class TerminalController {
   }
 
   /**
-   * 从本地存储恢复 Terminal ID。
+   * 读取并清除 URL 中的 `terminal_id` 查询参数。
    *
+   * 清除时保留其余查询参数与 hash，使用 history.replaceState 避免刷新页面。
+   *
+   * @returns {string} 查询参数中的 Terminal ID，不存在时为空字符串。
+   */
+  consumeTerminalIdQuery() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("terminal_id")) {
+      return "";
+    }
+    const terminalId = (url.searchParams.get("terminal_id") || "").trim();
+    url.searchParams.delete("terminal_id");
+    const search = url.searchParams.toString();
+    const nextUrl = `${url.pathname}${search ? `?${search}` : ""}${url.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+    return terminalId;
+  }
+
+  /**
+   * 恢复会话。
+   *
+   * 优先使用 URL 中的 `terminal_id`；否则从本地存储恢复 Terminal ID。
    * 如果上次退出时处于连接状态且保存了 ID，则自动尝试重新连接。
    */
   restoreSession() {
+    const queryTerminalId = this.consumeTerminalIdQuery();
+    if (queryTerminalId !== "") {
+      this.topbar.setInputValue(queryTerminalId);
+      this.connectToTerminal(queryTerminalId);
+      return;
+    }
+
     const session = loadStoredSession();
     if (session.terminalId !== "") {
       this.topbar.setInputValue(session.terminalId);
