@@ -328,7 +328,6 @@ export class TerminalController {
     if (this.terminalId === null || this.busy !== null) {
       return;
     }
-    const terminalId = this.terminalId;
     this.connection.close();
     this.stopPolling();
     this.terminalId = null;
@@ -337,9 +336,6 @@ export class TerminalController {
     this.busy = null;
     this.screen.cursorVisible = false;
     this.updateTopbar();
-    if (this.topbar.getInputValue().trim() === terminalId) {
-      this.topbar.setInputValue("");
-    }
     this.renderer.sync(this.screen);
     this.persistSession();
     this.showInfo("已断开与 Terminal 的连接");
