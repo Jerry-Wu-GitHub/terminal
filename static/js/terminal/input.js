@@ -89,6 +89,14 @@ export function resolveKeyAction(event, screen, hasSelection) {
     return hasSelection ? { type: "copy" } : null;
   }
 
+  if (
+    event.ctrlKey &&
+    !event.shiftKey &&
+    (key === "c" || key === "C") &&
+    hasSelection
+  ) {
+    return { type: "copy" };
+  }
   if (event.metaKey) {
     return null;
   }
