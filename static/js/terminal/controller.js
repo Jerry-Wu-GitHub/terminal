@@ -14,6 +14,7 @@ import {
 } from "../api/terminals.js";
 import { POLL_INTERVAL_MILLISECONDS } from "../config.js";
 import { playBell } from "./bell.js";
+import { writeClipboard } from "./clipboard.js";
 import { TerminalConnection } from "./connection.js";
 import { AnsiParser } from "./parser.js";
 import { loadStoredSession, saveStoredSession } from "./session-storage.js";
@@ -34,6 +35,18 @@ function formatCloseReason(reason) {
     return reason.slice(prefix.length);
   }
   return reason;
+}
+
+/**
+ * 构造带 `terminal_id` 查询参数的分享链接。
+ *
+ * @param {string} terminalId Terminal ID。
+ * @returns {string} 分享链接。
+ */
+function buildShareUrl(terminalId) {
+  const url = new URL("./", window.location.href);
+  url.searchParams.set("terminal_id", terminalId);
+  return url.toString();
 }
 
 /**
@@ -67,6 +80,7 @@ export class TerminalController {
     this.topbar = new Topbar({
       onCreate: () => this.createNewTerminal(),
       onConnect: (terminalId) => this.connectToTerminal(terminalId),
+      onShare: () => this.shareTerminal(),
       onDisconnect: () => this.disconnect(),
       onClose: () => this.destroyTerminal(),
       onInputChange: () => this.persistSession(),
@@ -76,6 +90,7 @@ export class TerminalController {
     this.expiry = null;
     this.busy = null;
     this.pendingInfo = null;
+    this.newTabInFlight = false;
     this.pollTimer = null;
     this.pollInFlight = false;
     this.pageUnloading = false;
@@ -177,9 +192,13 @@ export class TerminalController {
     this.renderer.sync(this.screen);
   }
 
-  /** 新建一个 Terminal 并连接。 */
+  /** 新建一个 Terminal 并连接，已连接时在新标签页打开。 */
   async createNewTerminal() {
-    if (this.busy !== null) {
+    if (this.busy !== null || this.newTabInFlight) {
+      return;
+    }
+    if (this.isConnected) {
+      await this.createTerminalInNewTab();
       return;
     }
     // 在切换到“连接中”布局前测量，保证与连接后的终端可见区域一致。
@@ -211,6 +230,55 @@ export class TerminalController {
       this.persistSession();
       this.showError(error);
       this.topbar.focusInput();
+    }
+  }
+
+  /**
+   * 在当前已连接的情况下，创建新 Terminal 并在新标签页打开。
+   *
+   * 先同步打开一个空白标签页，避免异步请求完成后被浏览器拦截弹窗。
+   */
+  async createTerminalInNewTab() {
+    this.newTabInFlight = true;
+    const dimensions = this.renderer.measureViewportDimensions();
+    let pendingWindow = null;
+    try {
+      pendingWindow = window.open("", "_blank");
+    } catch (error) {
+      pendingWindow = null;
+    }
+
+    try {
+      const info = await createTerminal(dimensions);
+      const shareUrl = buildShareUrl(info.id);
+      if (pendingWindow && !pendingWindow.closed) {
+        pendingWindow.location.href = shareUrl;
+        return;
+      }
+      if (!window.open(shareUrl, "_blank")) {
+        this.showError("无法打开新标签页，请允许此站点弹出窗口");
+      }
+    } catch (error) {
+      if (pendingWindow && !pendingWindow.closed) {
+        pendingWindow.close();
+      }
+      this.showError(error);
+    } finally {
+      this.newTabInFlight = false;
+    }
+  }
+
+  /** 复制当前 Terminal 的分享链接到剪贴板。 */
+  async shareTerminal() {
+    if (!this.isConnected) {
+      return;
+    }
+    const shareUrl = buildShareUrl(this.terminalId);
+    const success = await writeClipboard(shareUrl);
+    if (success) {
+      this.showSuccess("分享链接已复制");
+    } else {
+      this.showError("复制分享链接失败");
     }
   }
 
